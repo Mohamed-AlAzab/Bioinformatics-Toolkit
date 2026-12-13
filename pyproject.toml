@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "biotoolkit"
+version = "0.1.0"
+description = "BioToolKit: a self-contained bioinformatics course toolkit (Labs 1-7) with a REPL, CLI and end-to-end pipeline."
+readme = { text = "BioToolKit - bioinformatics Labs 1-7 integrated toolkit." , content-type = "text/plain" }
+requires-python = ">=3.10"
+dependencies = []
+license = { text = "MIT" }
+authors = [{ name = "BioKit Team" }]
+
+[project.scripts]
+biotoolkit = "biotoolkit.repl:main"
+toolkit = "biotoolkit.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/biotoolkit"]

@@ -1,0 +1,21 @@
+BioToolkit Bonus A -- parallel exponential search benchmark
+============================================================
+workloads: PDP(L=[2, 2, 3, 3, 4, 5, 6, 7, 8, 10]), motif n=5 motif_len=4, BFS n=6
+
+brute-force PDP: serial wall=0.000s
+  K=1  wall=0.000s speedup=  1.26x match=True
+  K=2  wall=0.066s speedup=  0.00x match=True
+  K=4  wall=0.052s speedup=  0.00x match=True
+  K=8  wall=0.083s speedup=  0.00x match=True
+brute-force motif search: serial wall=210.736s
+  K=1  wall=225.984s speedup=  0.93x match=True
+  K=2  wall=142.060s speedup=  1.48x match=True
+  K=4  wall=75.957s speedup=  2.77x match=True
+  K=8  wall=52.679s speedup=  4.00x match=True
+reversal-distance BFS counting: serial wall=0.005s
+  K=1  wall=0.005s speedup=  1.01x match=True
+  K=2  wall=0.298s speedup=  0.02x match=True
+  K=4  wall=0.306s speedup=  0.02x match=True
+  K=8  wall=0.530s speedup=  0.01x match=True
+
+parallel results match serial: True

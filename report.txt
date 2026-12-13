@@ -1,0 +1,57 @@
+============================================================
+BioToolKit pipeline report
+============================================================
+input: example.fasta
+enzyme=GAATTC  cut_offset=1  motif_len=4  window=20
+
+Stage 1: FASTA summary
+
+  seq1: length=58  GC=51.7%
+  seq2: length=26  GC=7.7%
+
+Stage 2: Restriction sites
+  enzyme=GAATTC
+  seq1: positions=[18]  (1-based)
+  seq2: positions=[]  (1-based)
+
+Stage 3: Digest simulation
+  seq1: fragments=[18, 40]  (n=2)
+  seq2: fragments=[26]  (n=1)
+
+Stage 4: Partial digest reconstruction
+  seq1: X=[0, 17, 58]
+    L (sorted): [17, 41, 58]
+    brute-force solutions: [[0, 17, 58], [0, 41, 58]]
+    mirrors: [[0, 17, 58], [0, 41, 58]]
+    branch-and-bound solutions: [[0, 17, 58], [0, 41, 58]]
+    stats: calls=3  tested=2
+    X recovered: True
+  seq2: X=[0, 26]
+    L (sorted): [26]
+    brute-force solutions: [[0, 26]]
+    mirrors: [[0, 26]]
+    branch-and-bound solutions: [[0, 26]]
+    stats: calls=1  tested=0
+    X recovered: True
+
+Stage 5: Motif analysis
+  source: input FASTA  (n=2)
+  motif_len=4
+  greedy motifs: ['TGAA', 'AGAA']  score=7
+  brute-force best start vector: (17, 3)  score=7
+  median string: AAAC  total_dist=1  visited=49  leaves=2
+
+Stage 6: Rearrangement analysis
+  pancake_sort((3,1,4,2)): flips=[3, 4, 2, 3]
+  permutation: (6, 1, 2, 3, 4, 5)  (n=6)
+  exact reversal distance: 2  (max for n=6: 5)
+  simple reversal sort: 5 moves
+    reverse(1, 2) -> (1, 6, 2, 3, 4, 5)
+    reverse(2, 3) -> (1, 2, 6, 3, 4, 5)
+    reverse(3, 4) -> (1, 2, 3, 6, 4, 5)
+    reverse(4, 5) -> (1, 2, 3, 4, 6, 5)
+    reverse(5, 6) -> (1, 2, 3, 4, 5, 6)
+  pancake sort: 2 flips  flips=[6, 5]
+  approximation ratio (pancake/BFS): 1.00
+
+end of report
