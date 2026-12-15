@@ -74,11 +74,25 @@ def cmd_motif_score(args):
     greedy = lab5_motif_score.greedy_motif_search(seqs, l)
     from . import parallel
     if args.jobs > 1:
+        # explicit parallel run: full (uncapped) search across K workers
         bf, bf_score = parallel.parallel_brute_force_motif(seqs, l, jobs=args.jobs)
-    else:
-        bf, bf_score = lab5_motif_score.brute_force_motif(seqs, l)
+        print("greedy:", " ".join(greedy))
+        print(f"brute_force: start_vector={' '.join(map(str, bf))} "
+              f"score={bf_score} (jobs={args.jobs}, full search)")
+        return
+    budget = None if args.exact else args.budget
+    try:
+        bf, bf_score = lab5_motif_score.brute_force_motif(seqs, l, budget=budget)
+    except lab5_motif_score.MaxBudgetExceeded as exc:
+        print("greedy:", " ".join(greedy))
+        print(f"brute_force: partial (budget={budget}, evaluated={exc.args[0]})  "
+              f"  # use --exact for the full search")
+        return
+    # reaching this point means the whole search space was evaluated
+    # (the function raises MaxBudgetExceeded the moment its cap is hit)
     print("greedy:", " ".join(greedy))
-    print(f"brute_force: start_vector={' '.join(map(str, bf))} score={bf_score}")
+    print(f"brute_force: start_vector={' '.join(map(str, bf))} "
+          f"score={bf_score}  # full search")
 
 
 def cmd_motif_search(args):
@@ -176,7 +190,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("file", nargs="?", default="-")
     s.add_argument("--motif-len", type=int, default=4)
     s.add_argument("--jobs", type=int, default=1,
-                   help="run the brute-force motif search with K workers")
+                   help="run the brute-force motif search with K workers "
+                        "(full, uncapped search)")
+    s.add_argument("--budget", type=int, default=100000,
+                   help="cap start vectors evaluated (default 100000; "
+                        "result is labelled 'partial' when the cap is hit)")
+    s.add_argument("--exact", action="store_true",
+                   help="run the full uncapped search (slow on large inputs)")
     s.set_defaults(func=cmd_motif_score)
 
     s = sub.add_parser("motif-search")
