@@ -1,20 +1,4 @@
-"""BioToolKit Lab 2 - transcription, translation, mutations, PCR, digestion.
-
-Indexing conventions
---------------------
-* :func:`digest` and friends operate on 0-based Python indices internally; the
-  ``cut_offset`` is added to each **0-based** match position of the enzyme
-  recognition site, so ``cut_offset=1`` means "cut one base after the start of
-  the site".
-* :func:`pcr_copies` / :func:`cycles_needed` take integer cycle counts.
-
-Edge cases
-----------
-* No ``ATG`` start codon: ``translate`` returns ``""``.
-* Incomplete trailing codons (``len(dna) % 3 != 0``): the final 1-2 bases are
-  ignored.
-* :class:`CODON_TABLE` is exhaustive over A/C/G/T triplets.
-"""
+from ._validate import validate_dna
 
 CODON_TABLE = {
     "TTT": "F", "TTC": "F", "TTA": "L", "TTG": "L",
@@ -35,26 +19,14 @@ CODON_TABLE = {
     "GGT": "G", "GGC": "G", "GGA": "G", "GGG": "G",
 }
 
-
+# DNA -> RNA
 def transcribe(dna: str) -> str:
-    """Return the RNA transcript of ``dna`` (T -> U)."""
+    dna = validate_dna(dna)
     return dna.replace("T", "U")
 
-
+# RNA -> Protein
 def translate(mrna: str) -> str:
-    """Translate ``mrna`` (RNA) or DNA into an amino-acid string.
-
-    Translation starts at the first ``ATG``/``AUG`` start codon and stops at
-    the first in-frame stop codon (``TAA``/``TAG``/``TGA``).
-
-    * No start codon -> ``""``.
-    * An incomplete trailing codon is ignored.
-
-    Note: the course PDF lists ``translate("AUGGCUUUGGGGUAA")`` as ``MAWG``;
-    the supplied implementation returns ``MALG`` (``GGG`` -> G, ``GUU`` -> V,
-    ``GGG`` -> G).  Confirm with the instructor before changing the table.
-    """
-    dna = mrna.replace("U", "T")
+    dna = validate_dna(mrna.replace("U", "T"))
     start = dna.find("ATG")
     if start == -1:
         return ""  # no start codon
@@ -66,44 +38,51 @@ def translate(mrna: str) -> str:
         out.append(aa)
     return "".join(out)
 
-
 def classify(orig: str, mut: str) -> str:
-    """Classify the change between two (same reading-frame) DNA strings.
-
-    Returns one of ``"Frameshift"``, ``"Silent"``, ``"Nonsense"``,
-    ``"Missense"``.
-    """
-    po, pm = translate(orig), translate(mut)
+    orig, mut = validate_dna(orig), validate_dna(mut)
     if len(orig) != len(mut) and (len(mut) - len(orig)) % 3 != 0:
         return "Frameshift"
+    po, pm = translate(orig), translate(mut)
     if po == pm:
         return "Silent"
     if len(pm) < len(po) and po.startswith(pm):
         return "Nonsense"
     return "Missense"
 
-
 def pcr_copies(cycles: int, efficiency: float = 1.0) -> float:
-    """Return the expected copy number after ``cycles`` PCR rounds."""
+    if cycles < 0:
+        raise ValueError("Cycles cannot be negative")
+
+    if not 0 <= efficiency <= 1:
+        raise ValueError("Efficiency must be between 0 and 1")
     return (1 + efficiency) ** cycles
 
-
 def cycles_needed(target: float, efficiency: float = 1.0) -> int:
-    """Return the smallest number of PCR cycles that reaches ``target`` copies."""
+    if target <= 0:
+        raise ValueError("Target must be positive")
+
+    if not 0 <= efficiency <= 1:
+        raise ValueError("Efficiency must be between 0 and 1")
+
+    if efficiency == 0 and target > 1:
+        raise ValueError("Target cannot be reached")
     n = 0
     while pcr_copies(n, efficiency) < target:
         n += 1
+        if n > 10_000:
+            raise ValueError("Target copy number too large to reach in a realistic number of cycles")
     return n
 
-
 def digest(seq: str, site: str, cut_offset: int = 1) -> list:
-    """Cut ``seq`` at every occurrence of ``site`` and return the fragment
-    strings (in order, left to right).
+    seq = validate_dna(seq)
+    site = validate_dna(site)
 
-    ``cut_offset`` is added to each **0-based** match start to locate the cut
-    position.  Zero cuts (site not found) returns ``[seq]`` -- a single undigested
-    fragment.
-    """
+    if not site:
+        raise ValueError("Restriction site cannot be empty")
+
+    if not 0 <= cut_offset <= len(site):
+        raise ValueError("Invalid cut offset")
+
     cuts, start = [], seq.find(site)
     while start != -1:
         cuts.append(start + cut_offset)
@@ -114,14 +93,16 @@ def digest(seq: str, site: str, cut_offset: int = 1) -> list:
         prev = c
     return pieces
 
-
 def copy_sequential(s: str, n: int) -> tuple:
-    """Return ``(pool, ops)``: ``2 ** n`` copies made one at a time."""
+    if n < 0:
+        raise ValueError("Number of cycles cannot be negative")
+    # 2^n copy operations
     return [s for _ in range(2 ** n)], 2 ** n
 
-
 def copy_doubling(s: str, n: int) -> tuple:
-    """Return ``(pool, ops)``: ``2 ** n`` copies made in ``n`` doubling rounds."""
+    if n < 0:
+        raise ValueError("Number of rounds cannot be negative")
+    # n rounds
     pool = [s]
     for _ in range(n):
         pool = pool + pool

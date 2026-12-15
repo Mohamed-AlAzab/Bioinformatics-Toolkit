@@ -4,8 +4,8 @@ Run with:
 
     python -m unittest discover -s tests -v
 
-Expected values come from Section 8 of the course PDF plus the supplied Lab
-1-7 implementations.  Where the PDF and the implementation disagree, the
+Expected values come from Section 8 of the course PDF plus the Lab 1-7
+implementations.  Where the PDF and the implementation disagree, the
 discrepancy is documented in the test name/``assertMsg`` and flagged for
 instructor confirmation rather than forcing the code to change.
 """
@@ -34,9 +34,12 @@ class Lab1Test(unittest.TestCase):
         self.assertAlmostEqual(lab1_dna.gc_content("ATGCGTTAGC"), 0.5, places=3)
 
     def test_hydrogen_bonds(self):
-        # A-T = 2, C-G = 3.
+        # A-T = 2, C-G = 3.  G-only bases must still count 3 (regression:
+        # the 'AG' membership test undercounted G).
         self.assertEqual(lab1_dna.hydrogen_bonds("AT"), 4)
         self.assertEqual(lab1_dna.hydrogen_bonds("ATCG"), 10)
+        self.assertEqual(lab1_dna.hydrogen_bonds("G"), 3)
+        self.assertEqual(lab1_dna.hydrogen_bonds("GC"), 6)
 
     def test_is_palindromic_site(self):
         self.assertTrue(lab1_dna.is_palindromic_site("GAATTC"))
@@ -59,13 +62,27 @@ class Lab1Test(unittest.TestCase):
         self.assertEqual(set(records), {"seq1", "seq2"})
         self.assertEqual(len(records["seq1"]), 58)
         self.assertEqual(len(records["seq2"]), 26)
-        self.assertAlmostEqual(lab1_dna.gc_content(records["seq1"]), 0.517, places=3)
-        self.assertAlmostEqual(lab1_dna.gc_content(records["seq2"]), 0.077, places=3)
+        self.assertAlmostEqual(lab1_dna.gc_content(records["seq1"].upper()), 0.517, places=3)
+        self.assertAlmostEqual(lab1_dna.gc_content(records["seq2"].upper()), 0.077, places=3)
 
     def test_most_gc_rich_window(self):
         start, window, gc = lab1_dna.most_gc_rich_window(self.SAMPLE, 10)
         self.assertEqual(window, self.SAMPLE[start:start + 10])
         self.assertGreaterEqual(gc, 0.0)
+
+    def test_most_gc_rich_window_larger_than_seq(self):
+        # w > len(seq): the whole sequence is the single window (no -1 leak).
+        start, window, gc = lab1_dna.most_gc_rich_window("ATCG", 10)
+        self.assertEqual(start, 0)
+        self.assertEqual(window, "ATCG")
+        self.assertEqual(gc, 0.5)
+
+    def test_most_gc_rich_window_non_positive(self):
+        # w <= 0: the whole sequence is treated as the single window.
+        start, window, gc = lab1_dna.most_gc_rich_window("ATCG", 0)
+        self.assertEqual(start, 0)
+        self.assertEqual(window, "ATCG")
+        self.assertEqual(gc, 0.5)
 
     def test_storage_mb(self):
         self.assertEqual(lab1_dna.storage_mb(""), 0.0)
@@ -81,8 +98,21 @@ class Lab1Test(unittest.TestCase):
             lab1_dna.gc_content("")
 
     def test_non_acgt_raises(self):
-        with self.assertRaises(KeyError):
+        with self.assertRaises(ValueError):
             lab1_dna.complement("ATXG")
+        with self.assertRaises(ValueError):
+            lab1_dna.gc_content("ATXG")
+        with self.assertRaises(ValueError):
+            lab1_dna.reverse_complement("atXg")
+
+    def test_lowercase_input_uppercased(self):
+        self.assertEqual(lab1_dna.complement("atgc"), "TACG")
+
+    def test_non_string_raises(self):
+        with self.assertRaises(TypeError):
+            lab1_dna.complement(None)
+        with self.assertRaises(TypeError):
+            lab1_dna.gc_content(123)
 
     def test_lowercase_fasta_preserved(self):
         records = lab1_dna.parse_fasta(">s\natgc\n")
@@ -90,7 +120,6 @@ class Lab1Test(unittest.TestCase):
 
     def test_empty_fasta(self):
         self.assertEqual(lab1_dna.parse_fasta(""), {})
-
 
 class Lab2Test(unittest.TestCase):
     def test_transcribe(self):
@@ -103,6 +132,9 @@ class Lab2Test(unittest.TestCase):
         # see "Items to Confirm with the Instructor".
         self.assertEqual(lab2_ops.translate("AUGGCUUUGGGGUAA"), "MALG")
 
+    def test_translate_accepts_dna(self):
+        self.assertEqual(lab2_ops.translate("ATGGCUUUGGGGUAA"), "MALG")
+
     def test_translate_no_start(self):
         self.assertEqual(lab2_ops.translate("GGGGGG"), "")
 
@@ -111,6 +143,10 @@ class Lab2Test(unittest.TestCase):
         # ignored; no stop codon is reached).
         self.assertEqual(lab2_ops.translate("ATGGAA"), "ME")
 
+    def test_translate_invalid_raises(self):
+        with self.assertRaises(ValueError):
+            lab2_ops.translate("AXGX")
+
     def test_classify(self):
         self.assertEqual(lab2_ops.classify("ATGGAA", "ATGGAA"), "Silent")
         self.assertEqual(lab2_ops.classify("ATGTTC", "ATGTTT"), "Silent")
@@ -118,11 +154,36 @@ class Lab2Test(unittest.TestCase):
         self.assertEqual(lab2_ops.classify("ATGATGGTT", "ATGTAGGTT"), "Nonsense")
         self.assertEqual(lab2_ops.classify("ATGGAA", "ATGGAAAT"), "Frameshift")
 
+    def test_classify_indel_frameshift(self):
+        # A +1 insertion shifts the frame; the frameshift check must run
+        # before translation (regression: translation of the shifted
+        # sequence raised before the classification).
+        self.assertEqual(lab2_ops.classify("ATGAAAT", "ATGTAAAT"), "Frameshift")
+        self.assertEqual(lab2_ops.classify("ATGAAATAT", "ATGAAAT"), "Frameshift")
+
+    def test_classify_in_frame_insertion(self):
+        # +3 nt keeps the frame; not a frameshift.
+        self.assertEqual(lab2_ops.classify("ATGGAG", "ATGTGGGAG"), "Missense")
+
     def test_pcr_copies(self):
         self.assertAlmostEqual(lab2_ops.pcr_copies(30, 1.0), 1073741824.0)
 
+    def test_pcr_copies_negative_cycles(self):
+        with self.assertRaises(ValueError):
+            lab2_ops.pcr_copies(-1)
+
+    def test_pcr_copies_bad_efficiency(self):
+        with self.assertRaises(ValueError):
+            lab2_ops.pcr_copies(10, 1.5)
+        with self.assertRaises(ValueError):
+            lab2_ops.pcr_copies(10, -0.1)
+
     def test_cycles_needed(self):
         self.assertEqual(lab2_ops.cycles_needed(10 ** 6, 1.0), 20)
+
+    def test_cycles_needed_unreachable(self):
+        with self.assertRaises(ValueError):
+            lab2_ops.cycles_needed(10, 0.0)
 
     def test_digest(self):
         # A site-free region then a cut; the two-site sample gives [3, 10, 8].
@@ -133,11 +194,29 @@ class Lab2Test(unittest.TestCase):
         frags = lab2_ops.digest("ATGC", "GAATTC", 1)
         self.assertEqual(frags, ["ATGC"])
 
+    def test_digest_empty_site(self):
+        with self.assertRaises(ValueError):
+            lab2_ops.digest("ATGC", "", 1)
+
+    def test_digest_bad_offset(self):
+        with self.assertRaises(ValueError):
+            lab2_ops.digest("ATGC", "AT", 9)
+
+    def test_copy_sequential(self):
+        pool, ops = lab2_ops.copy_sequential("ATG", 3)
+        self.assertEqual(len(pool), 8)
+        self.assertEqual(ops, 8)
+
     def test_copy_doubling(self):
         pool, n = lab2_ops.copy_doubling("ATG", 3)
         self.assertEqual(len(pool), 8)
         self.assertEqual(n, 3)
 
+    def test_copy_negative_n(self):
+        with self.assertRaises(ValueError):
+            lab2_ops.copy_sequential("ATG", -1)
+        with self.assertRaises(ValueError):
+            lab2_ops.copy_doubling("ATG", -1)
 
 class Lab3Test(unittest.TestCase):
     L = [2, 2, 3, 3, 4, 5, 6, 7, 8, 10]
@@ -153,6 +232,10 @@ class Lab3Test(unittest.TestCase):
         self.assertEqual(lab3_pdp_brute.n_from_len(10), 5)
         self.assertIsNone(lab3_pdp_brute.n_from_len(5))
 
+    def test_n_from_len_negative(self):
+        with self.assertRaises(ValueError):
+            lab3_pdp_brute.n_from_len(-1)
+
     def test_brute_force_pdp(self):
         sols = lab3_pdp_brute.brute_force_pdp(list(self.L))
         self.assertEqual(sorted(sols), [[0, 2, 4, 7, 10], [0, 3, 6, 8, 10]])
@@ -163,6 +246,13 @@ class Lab3Test(unittest.TestCase):
     def test_empty_multiset(self):
         self.assertEqual(lab3_pdp_brute.brute_force_pdp([]), [])
 
+    def test_mirror_empty_raises(self):
+        with self.assertRaises(ValueError):
+            lab3_pdp_brute.mirror([])
+
+    def test_brute_force_pdp_non_triangular_len(self):
+        # 5 distances is not n(n-1)/2 for any n: no solution.
+        self.assertEqual(lab3_pdp_brute.brute_force_pdp([1, 2, 3, 4, 5]), [])
 
 class Lab4Test(unittest.TestCase):
     L = [2, 2, 3, 3, 4, 5, 6, 7, 8, 10]
@@ -172,12 +262,16 @@ class Lab4Test(unittest.TestCase):
         self.assertEqual(sorted(sols), [[0, 2, 4, 7, 10], [0, 3, 6, 8, 10]])
         self.assertEqual(stats, {"calls": 7, "tested": 10})
 
+    def test_partial_digest_empty(self):
+        sols, stats = lab4_pdp_bb.partial_digest([])
+        self.assertEqual(sols, [])
+        self.assertEqual(stats, {"calls": 0, "tested": 0})
+
     def test_spdp(self):
         w, pairs, sols = lab4_pdp_bb.spdp([2, 12, 4, 10, 5, 9], [2, 2, 5, 5])
         self.assertEqual(w, 14)
         self.assertEqual(pairs, [(2, 12), (4, 10), (5, 9)])
         self.assertEqual(sorted(sols), [[0, 2, 4, 9, 14], [0, 5, 10, 12, 14]])
-
 
 class Lab5Test(unittest.TestCase):
     SITES = ["ACGTACGT", "ACGTACGT", "ACGTACGT", "ACATAGAT", "CGATCGAA"]
@@ -203,15 +297,43 @@ class Lab5Test(unittest.TestCase):
         bf, bf_score = lab5_motif_score.brute_force_motif(dna, 4)
         self.assertEqual(bf_score, 11)
 
+    def test_greedy_motif_search_list_input(self):
+        # Each entry of dna is one sequence; the list itself must not be
+        # passed to the string validator (regression: AttributeError from
+        # validate_dna on a list).
+        self.assertIsInstance(lab5_motif_score.greedy_motif_search(
+            ["ATGCGTAC", "ATGCGTTC", "ATGTGTAC"], 4), list)
+
+    def test_brute_force_motif_budget(self):
+        dna = ["ATGCGTAC", "ATGCGTTC"]
+        with self.assertRaises(lab5_motif_score.MaxBudgetExceeded):
+            lab5_motif_score.brute_force_motif(dna, 4, budget=1)
+        best, score = lab5_motif_score.brute_force_motif(dna, 4, budget=25)
+        self.assertEqual(len(best), 2)
+        self.assertGreaterEqual(score, 0)
+
     def test_motif_len_exceeds_shortest(self):
         # motif_len longer than the shortest sequence: no windows exist.
         with self.assertRaises(ValueError):
             lab5_motif_score.greedy_motif_search(["ATG", "ATGCGT"], 4)
 
+    def test_empty_inputs_raise(self):
+        with self.assertRaises(ValueError):
+            lab5_motif_score.profile([])
+        with self.assertRaises(ValueError):
+            lab5_motif_score.consensus([])
+        with self.assertRaises(ValueError):
+            lab5_motif_score.score([])
+        with self.assertRaises(ValueError):
+            lab5_motif_score.info_content([0, 0])
 
 class Lab6Test(unittest.TestCase):
     def test_hamming(self):
         self.assertEqual(lab6_motif_search.hamming("ACGT", "AGGT"), 1)
+
+    def test_hamming_length_mismatch(self):
+        with self.assertRaises(ValueError):
+            lab6_motif_search.hamming("ACGT", "ACG")
 
     def test_median_string_bb(self):
         # The course sample dataset for the median-string B&B test.
@@ -227,6 +349,14 @@ class Lab6Test(unittest.TestCase):
         dna = ["ATGCGT", "ATGCGC", "ATGTGT"]
         self.assertEqual(lab6_motif_search.nearest_windows("ATG", dna), [1, 1, 1])
 
+    def test_total_distance_motif_too_long(self):
+        # motif longer than a sequence: explicit error, not an empty min().
+        with self.assertRaises(ValueError):
+            lab6_motif_search.total_distance("ATGC", ["AT"])
+
+    def test_empty_dna_raises(self):
+        with self.assertRaises(ValueError):
+            lab6_motif_search.total_distance("ATG", [])
 
 class Lab7Test(unittest.TestCase):
     def test_reverse(self):
@@ -251,7 +381,6 @@ class Lab7Test(unittest.TestCase):
     def test_length_1_permutation(self):
         self.assertEqual(lab7_rearrangements.simple_reversal_sort((1,)), [])
         self.assertEqual(lab7_rearrangements.pancake_sort((1,)), [])
-
 
 if __name__ == "__main__":
     unittest.main()
